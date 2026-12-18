@@ -1,13 +1,18 @@
 """Lexical evidence matching for short policies."""
 
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Optional
 
 
 MIN_COVERAGE = 0.50
 STRONG_COVERAGE = 0.70
 SUPPORTED_COVERAGE = 0.80
+OFF_TOPIC_COVERAGE = 0.15
+
+_REQUIRED = re.compile(
+    r"\b(?:must|required|only|within|unless|except|not eligible|cannot|otherwise|deadline)\b", re.I
+)
 
 _INSTANT = re.compile(r"\b(?:instantly|immediately|same[ -]day)\b", re.I)
 _PROCESS = re.compile(r"\b(?:issu(?:e|es|ed|ing)|process(?:es|ing|ed)?|arriv(?:e|es|al)|"
@@ -172,6 +177,7 @@ class Report:
     claims: list[ClaimResult]
     counts: dict[str, int]
     overall: str
+    omissions: list[str] = field(default_factory=list)
 
     def to_dict(self):
         return asdict(self)
@@ -269,13 +275,54 @@ def _verdict(claim, evidence, score):
     return verdict, " ".join(dict.fromkeys(reasons))
 
 
-def check(reference: str, answer: str) -> Report:
+def _covered(sentence, claim):
+    # Check coverage in reverse. A short answer can match while skipping a deadline.
+    words = set(_words(sentence))
+    overlap = words.intersection(_words(claim))
+    amounts = set(extract_numbers(sentence))
+    # A matched deadline can be restated without all the surrounding prose.
+    if amounts and not amounts.issubset(extract_numbers(claim)):
+        return False
+    if amounts and overlap and not re.search(r"\b(?:unless|except|only)\b", sentence, re.I):
+        if len(overlap) < MIN_COVERAGE * len(set(_words(claim))):
+            return False
+    elif len(overlap) < SUPPORTED_COVERAGE * len(words):
+        return False
+    if negated(sentence) != negated(claim):
+        return False
+    if _modal(sentence.lower()) == "required" and _modal(claim.lower()) != "required":
+        return False
+    return True
+
+
+def _omissions(reference, results):
+    answer = [r.claim for r in results]
+    topics = {w for claim in answer for w in _words(claim)}
+    # Generic participants alone link unrelated rules in retail policies.
+    topics.difference_update({'item', 'customer'})
+    for sentence in dict.fromkeys(sentences(reference)):
+        if not (_REQUIRED.search(sentence) or extract_numbers(sentence)):
+            continue
+        if not topics.intersection(_words(sentence)):
+            continue
+        # The answer may cover a compound policy sentence in separate claims.
+        parts = list(claims(sentence)) or [sentence]
+        if not all(any(_covered(part, c) for c in answer) for part in parts):
+            yield sentence
+
+
+def check(reference: str, answer: str, *, omissions: bool = False) -> Report:
     units = evidence_units(reference)
+    vocabulary = set(_words(reference))
     results = []
     counts = dict.fromkeys(("SUPPORTED", "PARTIAL", "UNSUPPORTED", "CONTRADICTED"), 0)
     for claim in claims(answer):
         evidence, score = best_match(claim, units)
         verdict, reason = _verdict(claim, evidence, score)
+        topic = set(_words(claim))
+        if (verdict == "UNSUPPORTED" and vocabulary and topic
+                and len(topic & vocabulary) / len(topic) < OFF_TOPIC_COVERAGE):
+            reason = "OFF_TOPIC: " + reason
         if score < MIN_COVERAGE:
             evidence = None
         counts[verdict] += 1
@@ -288,4 +335,5 @@ def check(reference: str, answer: str) -> Report:
         overall = "mixed"
     else:
         overall = "ungrounded"
-    return Report(results, counts, overall)
+    missing = list(_omissions(reference, results)) if omissions else []
+    return Report(results, counts, overall, missing)

@@ -12,6 +12,10 @@ def display(report):
         print(f"{result.verdict} ({result.score:.3f}) {result.claim}")
         print(f"evidence: {result.evidence or 'None'}")
         print(f"why: {result.reason}\n")
+    if report.omissions:
+        print("Possibly omitted required facts:")
+        for sentence in report.omissions:
+            print(f"- {sentence}")
     counts = " ".join(f"{k}={v}" for k, v in report.counts.items())
     print(f"Summary: {report.overall} | {counts}")
 
@@ -23,6 +27,7 @@ def main():
     parser.add_argument("--json", action="store_true", help="Print structured results")
     parser.add_argument("--strict", action="store_true", help="Fail on unsupported or contradicted claims")
     parser.add_argument("--demo", action="store_true", help="Check all bundled answers")
+    parser.add_argument("--omissions", action="store_true", help="List possible missing policy facts")
     args = parser.parse_args()
 
     if args.demo:
@@ -40,7 +45,8 @@ def main():
 
     try:
         policy = reference.read_text(encoding="utf-8")
-        reports = {p.name: check(policy, p.read_text(encoding="utf-8")) for p in answers}
+        reports = {p.name: check(policy, p.read_text(encoding="utf-8"), omissions=args.omissions)
+                   for p in answers}
     except (OSError, UnicodeError) as exc:
         parser.error(str(exc))
 

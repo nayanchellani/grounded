@@ -133,7 +133,46 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(result.verdict, "CONTRADICTED")
 
 
+class StretchTests(unittest.TestCase):
+    def test_related_exceptions(self):
+        answer = "You can return unused items within 30 days."
+        self.assertEqual(check(POLICY, answer).omissions, [])
+        report = check(POLICY, answer, omissions=True)
+        self.assertIn(FINAL, report.omissions)
+        self.assertIn(GIFTS, report.omissions)
+        self.assertNotIn(RETURN, report.omissions)
+        self.assertNotIn(PROCESSING, report.omissions)
+        self.assertEqual(report.overall, "grounded")
+
+    def test_covered_and_unrelated(self):
+        policy = GIFTS + " Tickets must be validated."
+        self.assertEqual(check(policy, GIFTS, omissions=True).omissions, [])
+        self.assertEqual(check(POLICY, "", omissions=True).omissions, [])
+        self.assertEqual(check(POLICY, POLICY, omissions=True).omissions, [])
+
+    def test_missing_deadline_and_obligation(self):
+        policy = "Customers must return unused items within 30 days."
+        for answer in ("Customers must return unused items.",
+                       "Customers may return unused items within 30 days.",
+                       "Customers must return unused items within 90 days."):
+            self.assertEqual(check(policy, answer, omissions=True).omissions, [policy])
+
+    def test_off_topic(self):
+        result, = example("off_topic").claims
+        self.assertEqual(result.verdict, "UNSUPPORTED")
+        self.assertIn("OFF_TOPIC", result.reason)
+        self.assertNotIn("OFF_TOPIC", example("unsupported").claims[0].reason)
+
+
 class CliTests(unittest.TestCase):
+    def test_omissions(self):
+        args = ("--reference", EXAMPLES / "policy.txt", "--answer",
+                EXAMPLES / "answer_omissions.txt", "--omissions", "--strict")
+        run = self.run_cli(*args)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("Possibly omitted required facts:", run.stdout)
+        self.assertIn(GIFTS, json.loads(self.run_cli(*args, "--json").stdout)["omissions"])
+
     def run_cli(self, *args):
         return subprocess.run([sys.executable, "-m", "grounded", *args], cwd=ROOT,
                               capture_output=True, text=True)

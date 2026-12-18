@@ -116,6 +116,11 @@ def _clause(text):
     )
 
 
+def _claim_text(text):
+    # Capitalize only the first letter, preserving names and acronyms.
+    return re.sub(r"[a-zA-Z]", lambda m: m[0].upper(), text.rstrip(" ,;"), count=1)
+
+
 def claims(answer):
     for sentence in sentences(answer):
         if sentence.endswith("?"):
@@ -125,12 +130,12 @@ def claims(answer):
         for join, right in zip(parts[1::2], parts[2::2]):
             right = right.strip()
             if _clause(current) and _clause(right):
-                yield current + join[0]
+                yield _claim_text(current)
                 current = right
             else:
                 current += join + right
         if _claim(current):
-            yield current
+            yield _claim_text(current)
 
 
 def evidence_units(reference):

@@ -1,6 +1,6 @@
 # Grounded
 
-Grounded checks a support answer against a policy, one claim at a time. It shows the closest matching evidence, a coverage score and a reason for each verdict. I built it as a take-home project for ID8NXT using an invented retail policy. It runs offline with Python 3.9+ and the standard library. No installation, model or API key is needed.
+Grounded checks a support answer against a policy, one claim at a time. It shows the closest matching evidence, a coverage score and a reason for each verdict. I built it as a take-home project for ID8NXT using an invented retail policy. It runs offline with Python 3.9+ and the standard library. No installation, model or API key is needed. Tested on Python 3.14 only.
 
 ## Run it
 
@@ -17,11 +17,11 @@ python -m grounded --reference examples/policy.txt --answer examples/answer_mixe
 ```
 
 ```text
-SUPPORTED (1.000) You can return unused items within 30 days for a full refund,
+SUPPORTED (1.000) You can return unused items within 30 days for a full refund
 evidence: Customers may return unused items within 30 days of delivery for a full refund.
 why: Claim terms match with no detected conflict.
 
-PARTIAL (1.000) return shipping is always free.
+PARTIAL (1.000) Return shipping is always free.
 evidence: Return shipping is free for defective items; otherwise the customer pays return shipping.
 why: Policy limits free service to defective items. Unlicensed qualifiers: always.
 
@@ -44,7 +44,7 @@ Try `python -m grounded --demo --omissions` to see why an answer can be grounded
 python -m unittest
 ```
 
-The suite includes an expected failure for the reversed shipping condition below. The `x` in the output marks that known bug. If the checker starts catching it, unittest reports an unexpected success so the marker can be removed.
+Three tests use `@unittest.expectedFailure` for the cases below. Each `x` marks one known bug. When a fix makes a test pass, unittest reports an unexpected success. Remove the marker after verifying the fix.
 
 ## How it works
 
@@ -67,11 +67,13 @@ The first applicable verdict in this table wins. Reasons can include multiple fi
 | PARTIAL | Coverage from 0.50 up to 0.80, excluding 0.80, or a qualification problem such as unconditional free shipping or a change from *may* to *must*. |
 | SUPPORTED | Coverage of at least 0.80 with no detected problem. |
 
-An empty claim list gives `no_claims`. All supported gives `grounded`. Only unsupported or contradicted claims gives `ungrounded`. Everything else, including an all-PARTIAL answer, gives `mixed`.
+**Grounded means every extracted claim is supported. It does not measure completeness.** The deadline in `answer_omissions.txt` is supported, so the answer is `grounded` even though it skips the Final Sale and gift card exceptions. With `--omissions`, the shipping warning may be noise for someone asking only about the deadline.
+
+An empty claim list gives `no_claims`. If every claim is unsupported or contradicted, the label is `ungrounded`. Other combinations, including an all-PARTIAL answer, give `mixed`.
 
 ## Where this checker gets it wrong
 
-These three inputs were run against [the bundled policy](examples/policy.txt). Each row is a separate answer.
+Each row is a separate answer tested against [the bundled policy](examples/policy.txt) with `@unittest.expectedFailure`.
 
 | Answer | Observed | Why it is wrong |
 | --- | --- | --- |
@@ -79,9 +81,10 @@ These three inputs were run against [the bundled policy](examples/policy.txt). E
 | Gift cards cannot be sent back. | PARTIAL · 0.500 | The synonym map misses *sent back* as a paraphrase of *returned*. This should be SUPPORTED. |
 | Customers may return unused items within 30 days before delivery for a full refund. | SUPPORTED · 1.000 | The checker drops *before* as a stopword. The policy gives no permission for a pre-delivery return, even though the number matches. |
 
-Other limits matter when reviewing a result.
+Other limitations
 
 - The checker measures word overlap. A fluent answer can preserve the vocabulary while changing the meaning. It handles *refundable* versus *non-refundable* explicitly but can miss other antonyms such as *allowed* versus *forbidden*.
+- There is no general antonym handling. *Customers can return opened items* scores PARTIAL (0.750). The policy requires unused items. Opening an item does not prove use, so the checker cannot infer a definite contradiction or guarantee eligibility.
 - It cannot resolve pronouns like *it* across sentences. Evidence spanning three or more sentences may be missed, and adjacent sentences can mix unrelated facts.
 - English number words through ninety-nine are supported. *One hundred*, comma-separated amounts such as *$1,000* and equivalent units such as *one week* versus *seven days* can be misread.
 - The thresholds were checked on a handful of examples and left unchanged. They may overfit this policy. Omission warnings can also be noisy when different rules share a topic.

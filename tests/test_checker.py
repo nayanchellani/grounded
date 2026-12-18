@@ -119,7 +119,13 @@ class CoreTests(unittest.TestCase):
         for join in (", and ", ", but ", "; "):
             text = "You CAN return unused items" + join + "return shipping is FREE!"
             self.assertEqual([c.claim for c in check(POLICY, text).claims],
-                             ["You CAN return unused items" + join[0], "return shipping is FREE!"])
+                             ["You CAN return unused items", "Return shipping is FREE!"])
+
+    def test_mixed_claim_text(self):
+        self.assertEqual([c.claim for c in example("mixed").claims], [
+            "You can return unused items within 30 days for a full refund",
+            "Return shipping is always free.",
+        ])
 
     def test_adjacent_and_tie(self):
         policy = "Customers return items. We cover shipping."
@@ -131,6 +137,18 @@ class CoreTests(unittest.TestCase):
         # The same words occur on opposite sides of "otherwise".
         result = self.one("The customer pays return shipping for defective items.")
         self.assertEqual(result.verdict, "CONTRADICTED")
+
+    @unittest.expectedFailure
+    def test_sent_back_paraphrase(self):
+        # "Sent back" should mean "returned" in this policy.
+        result = self.one("Gift cards cannot be sent back.")
+        self.assertEqual(result.verdict, "SUPPORTED")
+
+    @unittest.expectedFailure
+    def test_before_delivery(self):
+        # Dropping "before" loses the direction of the deadline.
+        result = self.one("Customers may return unused items within 30 days before delivery for a full refund.")
+        self.assertNotEqual(result.verdict, "SUPPORTED")
 
 
 class StretchTests(unittest.TestCase):

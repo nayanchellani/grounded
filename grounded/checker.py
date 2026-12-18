@@ -120,7 +120,7 @@ def claims(answer):
         for join, right in zip(parts[1::2], parts[2::2]):
             right = right.strip()
             if _clause(current) and _clause(right):
-                yield current
+                yield current + join[0]
                 current = right
             else:
                 current += join + right
@@ -187,18 +187,17 @@ def _format_amount(value, unit):
     return (value + " " + unit).strip()
 
 
-def _number_problem(claim, evidence, strong):
+def _number_problems(claim, evidence, strong):
     facts = extract_numbers(evidence)
-    missing = None
     for value, unit in extract_numbers(claim):
         if (value, unit) in facts:
             continue
         stated = _format_amount(value, unit)
-        for other, kind in facts:
-            if strong and unit and kind == unit:
-                return "CONTRADICTED", f"Policy says {_format_amount(other, kind)}, answer says {stated}."
-        missing = "UNSUPPORTED", f"Policy does not state {stated} for this claim."
-    return missing
+        alternatives = [_format_amount(v, u) for v, u in facts if u == unit]
+        if strong and unit and alternatives:
+            yield "CONTRADICTED", f"Policy says {' or '.join(alternatives)}, answer says {stated}."
+        else:
+            yield "UNSUPPORTED", f"No policy support for {stated}."
 
 
 def _modal(text):
@@ -209,39 +208,65 @@ def _modal(text):
     return None
 
 
-def _verdict(claim, evidence, score):
-    if not evidence:
-        return "UNSUPPORTED", "No matching policy topic."
-    claim, evidence = claim.lower(), evidence.lower()
+def _unmatched_phrases(claim, missing):
+    # Group adjacent words so "store credit bonus" stays readable.
+    group = []
+    for token in re.findall(r"[a-z]+|[^\s]", claim) + [""]:
+        if token in missing or _stem(token) in missing:
+            group.append(token)
+        elif group:
+            yield " ".join(group)
+            group = []
+
+
+def _problems(claim, evidence, score):
     strong = score >= STRONG_COVERAGE
-    problem = _number_problem(claim, evidence, strong)
-    if strong and negated(claim) != negated(evidence):
-        return "CONTRADICTED", "The policy and answer use opposite negation."
+    yield from _number_problems(claim, evidence, strong)
+    if evidence and negated(claim) != negated(evidence):
+        if strong:
+            yield "CONTRADICTED", "The policy and answer use opposite negation."
+        else:
+            yield "PARTIAL", "Possible negation conflict with limited topic overlap."
+
+    extra = set(_ABSOLUTE.findall(claim)) - set(_ABSOLUTE.findall(evidence))
     if strong and _INSTANT.search(claim):
         window = _processing_window(evidence)
         if window:
-            return "CONTRADICTED", f"Policy specifies {window}, answer promises immediate service."
-    if problem:
-        return problem
+            yield "CONTRADICTED", f"Policy specifies {window}, answer promises immediate service."
+            extra = {q for q in extra if not _INSTANT.fullmatch(q)}
+
     if score < MIN_COVERAGE:
-        return "UNSUPPORTED", "Too few claim terms appear in the policy."
+        yield "UNSUPPORTED", "Insufficient topic overlap."
+    elif score < SUPPORTED_COVERAGE:
+        yield "PARTIAL", "Only some claim terms match the policy."
+
     new = set(_words(claim)) - set(_words(evidence))
-    if new & {"bonus", "credit", "replacement", "discount", "promise", "offer", "voucher"}:
-        return "UNSUPPORTED", "The policy does not include this offer or promise."
-    if negated(claim) != negated(evidence):
-        return "PARTIAL", "Possible negation conflict with limited topic overlap."
-    extra = set(_ABSOLUTE.findall(claim)) - set(_ABSOLUTE.findall(evidence))
+    offers = {"bonus", "credit", "replacement", "discount", "promise", "offer", "voucher"}
+    if new & offers:
+        yield "UNSUPPORTED", "The policy does not include this offer or promise."
     if re.search(r"\bfree\b", claim):
         limit = re.search(r"\bfree (?:for|if|when|only)\s+([^;.!?]+)", evidence)
         if limit and not set(_words(limit[1])).issubset(_words(claim)):
-            return "PARTIAL", f"Policy limits free service to {limit[1]}."
+            yield "PARTIAL", f"Policy limits free service to {limit[1]}."
     if extra:
-        return "PARTIAL", "Policy does not support the qualifier " + sorted(extra)[0] + "."
+        yield "PARTIAL", "Unlicensed qualifiers: " + ", ".join(sorted(extra)) + "."
     if _modal(claim) and _modal(evidence) and _modal(claim) != _modal(evidence):
-        return "PARTIAL", "The answer changes permission into obligation or vice versa."
-    if score < SUPPORTED_COVERAGE:
-        return "PARTIAL", "Only some claim terms match the policy."
-    return "SUPPORTED", "Claim terms match with no detected conflict."
+        yield "PARTIAL", "The answer changes permission into obligation or vice versa."
+
+
+def _verdict(claim, evidence, score):
+    claim, evidence = claim.lower(), (evidence or "").lower()
+    problems = list(_problems(claim, evidence, score))
+    if not problems:
+        return "SUPPORTED", "Claim terms match with no detected conflict."
+    priority = ("CONTRADICTED", "UNSUPPORTED", "PARTIAL")
+    verdict = min((label for label, _ in problems), key=priority.index)
+    reasons = [reason for _, reason in problems]
+    missing = set(_words(claim)) - set(_words(evidence))
+    phrases = list(dict.fromkeys(_unmatched_phrases(claim, missing)))
+    if phrases:
+        reasons.append("Unmatched wording: " + ", ".join(phrases) + ".")
+    return verdict, " ".join(dict.fromkeys(reasons))
 
 
 def check(reference: str, answer: str) -> Report:
@@ -251,6 +276,8 @@ def check(reference: str, answer: str) -> Report:
     for claim in claims(answer):
         evidence, score = best_match(claim, units)
         verdict, reason = _verdict(claim, evidence, score)
+        if score < MIN_COVERAGE:
+            evidence = None
         counts[verdict] += 1
         results.append(ClaimResult(claim, verdict, evidence, score, reason))
     if not results:

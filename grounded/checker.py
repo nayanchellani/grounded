@@ -118,7 +118,8 @@ def _clause(text):
 
 def _claim_text(text):
     # Capitalize only the first letter, preserving names and acronyms.
-    return re.sub(r"[a-zA-Z]", lambda m: m[0].upper(), text.rstrip(" ,;"), count=1)
+    text = re.sub(r"[a-zA-Z]", lambda m: m[0].upper(), text.rstrip(" ,;"), count=1)
+    return text if text.endswith((".", "!", "?")) else text + "."
 
 
 def claims(answer):

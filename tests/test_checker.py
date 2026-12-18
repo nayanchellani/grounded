@@ -119,11 +119,11 @@ class CoreTests(unittest.TestCase):
         for join in (", and ", ", but ", "; "):
             text = "You CAN return unused items" + join + "return shipping is FREE!"
             self.assertEqual([c.claim for c in check(POLICY, text).claims],
-                             ["You CAN return unused items", "Return shipping is FREE!"])
+                             ["You CAN return unused items.", "Return shipping is FREE!"])
 
     def test_mixed_claim_text(self):
         self.assertEqual([c.claim for c in example("mixed").claims], [
-            "You can return unused items within 30 days for a full refund",
+            "You can return unused items within 30 days for a full refund.",
             "Return shipping is always free.",
         ])
 

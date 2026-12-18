@@ -1,6 +1,6 @@
 # Grounded
 
-Grounded checks a support answer against a policy, one claim at a time. It shows the closest matching evidence, a coverage score and a reason for each verdict. I built it as a take-home project for ID8NXT using an invented retail policy. It runs offline with Python 3.9+ and the standard library. No installation, model or API key is needed. Tested on Python 3.14 only.
+Grounded checks a support answer against a policy, one claim at a time. It shows the closest matching evidence, a coverage score and a reason for each verdict. I built it as a take-home project for ID8NXT using an invented retail policy. It runs offline using only the Python standard library. Tested on Python 3.14. No third-party packages, models or API keys are needed.
 
 ## Run it
 
@@ -17,7 +17,7 @@ python -m grounded --reference examples/policy.txt --answer examples/answer_mixe
 ```
 
 ```text
-SUPPORTED (1.000) You can return unused items within 30 days for a full refund
+SUPPORTED (1.000) You can return unused items within 30 days for a full refund.
 evidence: Customers may return unused items within 30 days of delivery for a full refund.
 why: Claim terms match with no detected conflict.
 
@@ -44,7 +44,23 @@ Try `python -m grounded --demo --omissions` to see why an answer can be grounded
 python -m unittest
 ```
 
-Three tests use `@unittest.expectedFailure` for the cases below. Each `x` marks one known bug. When a fix makes a test pass, unittest reports an unexpected success. Remove the marker after verifying the fix.
+A successful run ends with this summary (timing omitted).
+
+```text
+Ran 27 tests ... OK (expected failures=3)
+```
+
+Three tests use `@unittest.expectedFailure` (see [the table below](#where-this-checker-gets-it-wrong)). Each `x` marks one known bug. When a fix makes a test pass, unittest reports an unexpected success. Remove the marker after verifying the fix.
+
+## Project layout
+
+```text
+grounded/__init__.py  Public check() function and report types
+grounded/checker.py   Claim splitting, evidence matching and verdict rules
+grounded/__main__.py  Command-line interface
+examples/             Invented policy and seven sample answers
+tests/                unittest suite
+```
 
 ## How it works
 
@@ -77,7 +93,7 @@ Each row is a separate answer tested against [the bundled policy](examples/polic
 
 | Answer | Observed | Why it is wrong |
 | --- | --- | --- |
-| The customer pays return shipping for defective items. | SUPPORTED · 1.000 | The policy says shipping is free for defective items. Words from both sides of *otherwise* match, reversing who pays. This should be CONTRADICTED. |
+| The customer pays return shipping for defective items. | SUPPORTED · 1.000 | **Most serious false approval.** The policy says shipping is free for defective items. Words from both sides of *otherwise* match, reversing who pays. This should be CONTRADICTED. |
 | Gift cards cannot be sent back. | PARTIAL · 0.500 | The synonym map misses *sent back* as a paraphrase of *returned*. This should be SUPPORTED. |
 | Customers may return unused items within 30 days before delivery for a full refund. | SUPPORTED · 1.000 | The checker drops *before* as a stopword. The policy gives no permission for a pre-delivery return, even though the number matches. |
 
@@ -88,7 +104,3 @@ Other limitations
 - It cannot resolve pronouns like *it* across sentences. Evidence spanning three or more sentences may be missed, and adjacent sentences can mix unrelated facts.
 - English number words through ninety-nine are supported. *One hundred*, comma-separated amounts such as *$1,000* and equivalent units such as *one week* versus *seven days* can be misread.
 - The thresholds were checked on a handful of examples and left unchanged. They may overfit this policy. Omission warnings can also be noisy when different rules share a topic.
-
-## What I'd change with more time
-
-First, keep each condition attached to its clause so *otherwise* cannot reverse who pays. Preserve time relations such as *before* and *after* alongside amounts. Then evaluate on unseen policies with paired correct and incorrect answers, tracking false approvals and false rejections separately before changing thresholds.
